@@ -31,11 +31,12 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#2e2e32" },
+    { media: "(prefers-color-scheme: dark)", color: "#19191c" },
   ],
 };
 
-const themeScript = `try{var t=JSON.parse(localStorage.getItem("dump.settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
+// Resolves the theme before the first paint ("system" follows the device), so there is no flash.
+const themeScript = `try{var t=JSON.parse(localStorage.getItem("dump.settings")||"{}").theme}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

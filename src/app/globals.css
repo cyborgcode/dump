@@ -49,6 +49,7 @@
   --safe-right: env(safe-area-inset-right, 0px);
 }
 
+/* Dark: near-black layers (view < window < header/sidebar < dialog < popover), easy on OLED screens. */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --accent: #78aeed;
@@ -56,51 +57,23 @@
   --success: #8ff0a4;
   --warning: #f8e45c;
   --error: #ff7b63;
-  --window-bg: #222226;
+  --window-bg: #141416;
   --window-fg: #ffffff;
-  --view-bg: #1d1d20;
+  --view-bg: #0e0e10;
   --view-fg: #ffffff;
-  --headerbar-bg: #2e2e32;
+  --headerbar-bg: #19191c;
   --headerbar-fg: #ffffff;
-  --headerbar-shade: rgb(0 0 6 / 36%);
-  --sidebar-bg: #2e2e32;
+  --headerbar-shade: rgb(0 0 0 / 60%);
+  --sidebar-bg: #19191c;
   --sidebar-fg: #ffffff;
-  --sidebar-shade: rgb(0 0 6 / 25%);
-  --card-bg: rgb(255 255 255 / 8%);
-  --card-shade: rgb(0 0 6 / 36%);
-  --dialog-bg: #36363a;
-  --popover-bg: #36363a;
-  --shade: rgb(0 0 6 / 25%);
-  --border: rgb(255 255 255 / 15%);
-  --scrim: rgb(0 0 6 / 50%);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --accent: #78aeed;
-    --destructive: #ff7b63;
-    --success: #8ff0a4;
-    --warning: #f8e45c;
-    --error: #ff7b63;
-    --window-bg: #222226;
-    --window-fg: #ffffff;
-    --view-bg: #1d1d20;
-    --view-fg: #ffffff;
-    --headerbar-bg: #2e2e32;
-    --headerbar-fg: #ffffff;
-    --headerbar-shade: rgb(0 0 6 / 36%);
-    --sidebar-bg: #2e2e32;
-    --sidebar-fg: #ffffff;
-    --sidebar-shade: rgb(0 0 6 / 25%);
-    --card-bg: rgb(255 255 255 / 8%);
-    --card-shade: rgb(0 0 6 / 36%);
-    --dialog-bg: #36363a;
-    --popover-bg: #36363a;
-    --shade: rgb(0 0 6 / 25%);
-    --border: rgb(255 255 255 / 15%);
-    --scrim: rgb(0 0 6 / 50%);
-  }
+  --sidebar-shade: rgb(0 0 0 / 45%);
+  --card-bg: rgb(255 255 255 / 6%);
+  --card-shade: rgb(0 0 0 / 55%);
+  --dialog-bg: #1e1e21;
+  --popover-bg: #232326;
+  --shade: rgb(0 0 0 / 45%);
+  --border: rgb(255 255 255 / 12%);
+  --scrim: rgb(0 0 0 / 65%);
 }
 
 /* ── Base ─────────────────────────────────────────────────────────────── */
