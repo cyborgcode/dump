@@ -1,9 +1,11 @@
-import { Segmenter, type Segment } from "./segmenter";
+import { Segmenter, segmentLengths, type Segment } from "./segmenter";
 
 export interface RecorderOptions {
   noiseSuppression: boolean;
   voiceBoost: boolean;
   keepAudio: boolean;
+  /** Target segment length in seconds. */
+  segmentSec?: number;
   onSegment: (segment: Segment) => void;
   onTick: (info: { level: number; elapsed: number }) => void;
   onArchivePart?: (blob: Blob, seq: number, mime: string) => void;
@@ -46,7 +48,7 @@ export class LiveRecorder {
   mime = "";
 
   constructor(private readonly opts: RecorderOptions) {
-    this.segmenter = new Segmenter({ onSegment: opts.onSegment });
+    this.segmenter = new Segmenter({ ...segmentLengths(opts.segmentSec ?? 30), onSegment: opts.onSegment });
   }
 
   get elapsed(): number {

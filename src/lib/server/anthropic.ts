@@ -1,7 +1,9 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { config } from "./config";
-import { CLEAN_SYSTEM, NOTES_SYSTEM, cleanUserMessage, notesUserMessage, type CleanInput, type NotesInput } from "./prompts";
+import type { LlmProvider } from "./config";
+import { LlmError, parseDelay, type ChatRequest, type StreamEvent } from "./llm-types";
+
+type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 let client: Anthropic | null = null;
 
@@ -12,83 +14,80 @@ function getClient(): Anthropic {
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
-export class RefusalError extends Error {}
-
-/** Rebuilds one transcript segment. Returns "" when the segment had no teacher speech. */
-export async function cleanSegment(input: CleanInput, signal?: AbortSignal): Promise<string> {
-  const stream = getClient().beta.messages.stream(
-    {
-      model: config.model,
-      max_tokens: 16000,
-      betas: [FALLBACK_BETA],
-      fallbacks: "default",
-      thinking: { type: "adaptive" },
-      output_config: { effort: config.cleanEffort },
-      system: [{ type: "text", text: CLEAN_SYSTEM, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: cleanUserMessage(input) }],
-    },
-    { signal },
-  );
-  const message = await stream.finalMessage();
-  if (message.stop_reason === "refusal") {
-    throw new RefusalError("The model declined to process this segment.");
-  }
-  const text = message.content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("")
-    .trim();
-  if (!text || text === "<empty/>") return "";
-  return text.replace(/<empty\/>/g, "").replace(/⟦|⟧/g, "").trim();
+function params(p: LlmProvider, req: ChatRequest) {
+  return {
+    model: p.model,
+    max_tokens: req.maxTokens ?? p.maxOutputTokens,
+    betas: [FALLBACK_BETA],
+    fallbacks: "default" as const,
+    thinking: { type: "adaptive" as const },
+    output_config: { effort: p.reasoningEffort as Effort },
+    // Byte-stable system prompts are cached, so repeated calls during a lecture reuse the prefix.
+    system: [{ type: "text" as const, text: req.system, cache_control: { type: "ephemeral" as const } }],
+    messages: [{ role: "user" as const, content: req.user }],
+  };
 }
 
-export type NotesEvent =
-  | { type: "delta"; text: string }
-  | { type: "done"; stopReason: string | null };
+export async function anthropicComplete(p: LlmProvider, req: ChatRequest): Promise<string> {
+  try {
+    const stream = getClient().beta.messages.stream(params(p, req), { signal: req.signal });
+    const message = await stream.finalMessage();
+    if (message.stop_reason === "refusal") throw new LlmError("The model declined to process this part of the lecture.", 422);
+    return message.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+  } catch (error) {
+    throw toLlmError(error);
+  }
+}
 
-/** Streams the notes as Markdown. */
-export async function* streamNotes(input: NotesInput, signal?: AbortSignal): AsyncGenerator<NotesEvent> {
-  const stream = getClient().beta.messages.stream(
-    {
-      model: config.model,
-      max_tokens: 64000,
-      betas: [FALLBACK_BETA],
-      fallbacks: "default",
-      thinking: { type: "adaptive" },
-      output_config: { effort: config.notesEffort },
-      system: [{ type: "text", text: NOTES_SYSTEM, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: notesUserMessage(input) }],
-    },
-    { signal },
-  );
-
-  for await (const event of stream) {
-    if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-      yield { type: "delta", text: event.delta.text };
+export async function* anthropicStream(p: LlmProvider, req: ChatRequest): AsyncGenerator<StreamEvent> {
+  try {
+    const stream = getClient().beta.messages.stream(params(p, req), { signal: req.signal });
+    let started = false;
+    let lastPing = Date.now();
+    for await (const event of stream) {
+      if (!started) {
+        started = true;
+        yield { type: "start" };
+      }
+      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+        yield { type: "delta", text: event.delta.text };
+      } else if (Date.now() - lastPing > 10_000) {
+        lastPing = Date.now();
+        yield { type: "ping" };
+      }
     }
+    const message = await stream.finalMessage();
+    if (message.stop_reason === "refusal") throw new LlmError("The model declined to write notes for this transcript.", 422);
+    yield { type: "done", stopReason: message.stop_reason };
+  } catch (error) {
+    throw toLlmError(error);
   }
-  const message = await stream.finalMessage();
-  if (message.stop_reason === "refusal") {
-    throw new RefusalError("The model declined to write notes for this transcript.");
-  }
-  yield { type: "done", stopReason: message.stop_reason };
 }
 
-export function describeError(error: unknown): { message: string; status: number } {
-  if (error instanceof RefusalError) return { message: error.message, status: 422 };
-  if (error instanceof Anthropic.AuthenticationError) {
-    return { message: "The notes engine API key is missing or invalid.", status: 500 };
+function retryAfterOf(error: InstanceType<typeof Anthropic.APIError>): number | undefined {
+  const headers = (error as { headers?: unknown }).headers;
+  if (headers instanceof Headers) return parseDelay(headers.get("retry-after"));
+  if (headers && typeof headers === "object") return parseDelay((headers as Record<string, string>)["retry-after"]);
+  return undefined;
+}
+
+function toLlmError(error: unknown): unknown {
+  if (error instanceof LlmError) return error;
+  if (error instanceof Anthropic.APIUserAbortError) return new DOMException("Cancelled", "AbortError");
+  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
+    return new LlmError("Anthropic rejected the API key (ANTHROPIC_API_KEY).", 503);
+  }
+  if (error instanceof Anthropic.NotFoundError) {
+    return new LlmError("Anthropic does not know the configured model. Check DUMP_MODEL.", 503);
   }
   if (error instanceof Anthropic.RateLimitError) {
-    return { message: "Rate limited by the notes engine. Retrying shortly.", status: 429 };
+    return new LlmError("Rate limited by Anthropic. Retrying shortly.", 429, retryAfterOf(error));
   }
   if (error instanceof Anthropic.BadRequestError) {
-    return { message: `Notes engine rejected the request: ${error.message}`, status: 400 };
+    return new LlmError(`Anthropic rejected the request: ${error.message}`, 400);
   }
   if (error instanceof Anthropic.APIError) {
-    return { message: `Notes engine error (${error.status ?? "network"}).`, status: 502 };
+    return new LlmError(`Anthropic error (${error.status ?? "network"}).`, 502);
   }
-  if (error instanceof Error && error.name === "AbortError") {
-    return { message: "Cancelled.", status: 499 };
-  }
-  return { message: error instanceof Error ? error.message : "Unknown error", status: 500 };
+  return error;
 }

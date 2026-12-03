@@ -1,5 +1,6 @@
 import "server-only";
 import { config } from "./config";
+import { parseDelay } from "./llm-types";
 
 export interface SttResult {
   /** Plain recognizer text. */
@@ -26,6 +27,7 @@ export class SttError extends Error {
   constructor(
     message: string,
     public status: number,
+    public retryAfter?: number,
   ) {
     super(message);
   }
@@ -43,13 +45,14 @@ export async function transcribe(
   audio: Blob,
   opts: { language?: string; prompt?: string; signal?: AbortSignal },
 ): Promise<SttResult> {
-  const { apiKey, baseUrl, model } = config.stt;
+  const { apiKey, baseUrl, model, label } = config.stt;
   const form = new FormData();
   form.append("file", audio, "segment.wav");
   form.append("model", model);
   form.append("temperature", "0");
   if (opts.language) form.append("language", opts.language);
-  if (opts.prompt) form.append("prompt", opts.prompt);
+  // Whisper reads at most 224 prompt tokens; keep the end, which is the most recent context.
+  if (opts.prompt) form.append("prompt", usesVerboseJson(model) ? opts.prompt.slice(-600) : opts.prompt);
   if (usesVerboseJson(model)) {
     form.append("response_format", "verbose_json");
   } else {
@@ -57,21 +60,51 @@ export async function transcribe(
     if (usesLogprobs(model)) form.append("include[]", "logprobs");
   }
 
-  const res = await fetch(`${baseUrl}/audio/transcriptions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}` },
-    body: form,
-    signal: opts.signal,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/audio/transcriptions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: opts.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    throw new SttError(`Could not reach ${label}.`, 502);
+  }
   if (!res.ok) {
-    let detail = "";
+    let raw = "";
     try {
-      const body = (await res.json()) as { error?: { message?: string } };
-      detail = body.error?.message ?? "";
+      raw = await res.text();
     } catch {
       /* ignore */
     }
-    const status = res.status === 429 ? 429 : res.status >= 500 ? 502 : 400;
+    let detail = raw.slice(0, 300);
+    try {
+      detail = (JSON.parse(raw) as { error?: { message?: string } }).error?.message ?? detail;
+    } catch {
+      /* not JSON */
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new SttError(`${label} rejected the speech-to-text API key.`, 503);
+    }
+    if (res.status === 404) {
+      throw new SttError(`${label} has no speech-to-text model "${model}".`, 503);
+    }
+    if (res.status === 429) {
+      const daily = /per day|\(ash\)|\(asd\)|\(rpd\)|daily/i.test(detail);
+      const retryAfter =
+        parseDelay(res.headers.get("retry-after")) ??
+        parseDelay(detail.match(/try again in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/i)?.[1]);
+      throw new SttError(
+        daily
+          ? `The free transcription limit of ${label} is used up for now. Dump continues automatically when it resets.`
+          : `${label} transcription rate limit reached. Dump retries automatically.`,
+        429,
+        retryAfter,
+      );
+    }
+    const status = res.status >= 500 ? 502 : 400;
     throw new SttError(`Speech-to-text failed (${res.status})${detail ? `: ${detail}` : ""}`, status);
   }
 

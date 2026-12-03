@@ -1,4 +1,4 @@
-import { SAMPLE_RATE, Segmenter, type Segment } from "./segmenter";
+import { SAMPLE_RATE, Segmenter, segmentLengths, type Segment } from "./segmenter";
 
 /**
  * Decodes an audio file (Voice Memos .m4a, .mp3, .wav, …), resamples it to 16 kHz mono
@@ -8,6 +8,7 @@ export async function importAudioFile(
   file: Blob,
   onSegment: (segment: Segment) => void | Promise<void>,
   onProgress?: (fraction: number) => void,
+  segmentSec = 30,
 ): Promise<number> {
   const data = await file.arrayBuffer();
   const ctx = new OfflineAudioContext(1, SAMPLE_RATE, SAMPLE_RATE);
@@ -21,7 +22,7 @@ export async function importAudioFile(
   }
 
   const pending: Segment[] = [];
-  const segmenter = new Segmenter({ onSegment: (s) => pending.push(s) });
+  const segmenter = new Segmenter({ ...segmentLengths(segmentSec), onSegment: (s) => pending.push(s) });
   const step = SAMPLE_RATE * 10;
   for (let offset = 0; offset < length; offset += step) {
     segmenter.push(mono.subarray(offset, Math.min(length, offset + step)));

@@ -44,6 +44,7 @@ export function NotePage({
   const folders = useApp((s) => s.folders);
   const drive = useApp((s) => s.drive);
   const online = useApp((s) => s.online);
+  const notice = useApp((s) => s.notices[noteId]);
   const toast = useApp((s) => s.toast);
   const [view, setView] = useState<View>("notes");
   const [editing, setEditing] = useState(false);
@@ -174,23 +175,28 @@ export function NotePage({
       />
 
       {note.status === "processing" && (
-        <Banner tone={note.error ? "warning" : "accent"} action={note.error ? { label: "Retry", onClick: () => void resume(note.id) } : undefined}>
+        <Banner
+          tone={note.error ? "warning" : "accent"}
+          action={note.error || notice ? { label: note.error ? "Retry" : "Try Now", onClick: () => void resume(note.id) } : undefined}
+        >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
             {!note.error && <Spinner />}
             {!online
               ? `Waiting for a connection — ${finished} of ${total} segments done`
               : note.error
                 ? `Paused: ${note.error}`
-                : !note.captureDone
-                  ? "Still recording"
-                  : `Transcribing — ${finished} of ${total} segments`}
+                : notice
+                  ? notice
+                  : !note.captureDone
+                    ? "Still recording"
+                    : `Transcribing — ${finished} of ${total} segments`}
           </span>
         </Banner>
       )}
       {note.status === "writing" && (
         <Banner action={{ label: "Stop", onClick: () => cancelNotes(note.id) }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-            <Spinner /> Writing notes…
+            <Spinner /> {notice ? `${notice}…` : "Writing notes…"}
           </span>
         </Banner>
       )}

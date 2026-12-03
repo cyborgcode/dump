@@ -42,6 +42,10 @@ export interface ServerStatus {
   passcodeRequired: boolean;
   passcodeOk: boolean;
   features: { llm: boolean; stt: boolean; drive: boolean };
+  /** Which service does each step, e.g. "Groq · whisper-large-v3". */
+  providers: { stt: string | null; clean: string | null; notes: string | null };
+  /** Request pacing suited to the server's providers (free plans need fewer, larger requests). */
+  pace: { segmentSec: number; cleanBatchSec: number; notesMaxTokens: number };
 }
 
 export interface DriveState {
@@ -76,6 +80,8 @@ interface AppState {
   live: LiveState;
   online: boolean;
   dialog: null | { kind: "preferences" } | { kind: "passcode" } | { kind: "about" };
+  /** Short live status per note while it is processed (rate-limit waits, "part 2 of 5"…). Not saved. */
+  notices: Record<Id, string>;
 
   init: () => Promise<void>;
   select: (selection: Selection) => void;
@@ -88,6 +94,7 @@ interface AppState {
   setLive: (state: Partial<LiveState>) => void;
   setOnline: (online: boolean) => void;
   openDialog: (dialog: AppState["dialog"]) => void;
+  setNotice: (noteId: Id, text: string | null) => void;
 
   createFolder: (name: string, parentId: Id | null) => Promise<Folder>;
   updateFolder: (id: Id, patch: Partial<Omit<Folder, "id">>) => Promise<void>;
@@ -142,11 +149,14 @@ export const useApp = create<AppState>((set, get) => ({
     passcodeRequired: false,
     passcodeOk: true,
     features: { llm: true, stt: true, drive: false },
+    providers: { stt: null, clean: null, notes: null },
+    pace: { segmentSec: 30, cleanBatchSec: 0, notesMaxTokens: 0 },
   },
   drive: { connected: false, email: "", syncing: false },
   live: { noteId: null, elapsed: 0, level: 0, paused: false, interrupted: false, awake: true },
   online: true,
   dialog: null,
+  notices: {},
 
   async init() {
     const settings = loadSettings();
@@ -226,6 +236,14 @@ export const useApp = create<AppState>((set, get) => ({
     set({ online });
   },
 
+  setNotice(noteId, text) {
+    const current = get().notices;
+    if ((current[noteId] ?? null) === text) return;
+    const next = { ...current };
+    if (text) next[noteId] = text;
+    else delete next[noteId];
+    set({ notices: next });
+  },
   openDialog(dialog) {
     set({ dialog });
   },

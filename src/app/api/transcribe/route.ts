@@ -11,7 +11,7 @@ const MAX_BYTES = 4 * 1024 * 1024;
 export async function POST(req: Request) {
   const denied = checkPasscode(req);
   if (denied) return denied;
-  if (!features.stt) return errorResponse("Speech-to-text is not configured on the server (TRANSCRIBE_API_KEY).", 503);
+  if (!features.stt) return errorResponse("Speech-to-text is not configured on the server (GROQ_API_KEY or TRANSCRIBE_API_KEY).", 503);
 
   let form: FormData;
   try {
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     });
     return json(result);
   } catch (error) {
-    if (error instanceof SttError) return errorResponse(error.message, error.status);
+    if (error instanceof SttError) return errorResponse(error.message, error.status, error.retryAfter);
     if (error instanceof Error && error.name === "AbortError") return errorResponse("Cancelled.", 499);
     return errorResponse("Speech-to-text request failed.", 502);
   }

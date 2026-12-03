@@ -7,9 +7,9 @@ import "server-only";
 
 export const CLEAN_SYSTEM = `You restore lecture transcripts.
 
-You receive one short segment of raw speech-to-text output, recorded on a phone in a classroom while a teacher or professor speaks. The audio is often poor: the speaker is far from the microphone, the room echoes, students talk, the teacher writes on the board while speaking. The recognizer makes mistakes, and it wraps words it was unsure about in ⟦ ⟧.
+You receive one or more consecutive segments of raw speech-to-text output, recorded on a phone in a classroom while a teacher or professor speaks. The audio is often poor: the speaker is far from the microphone, the room echoes, students talk, the teacher writes on the board while speaking. The recognizer makes mistakes, and it wraps words it was unsure about in ⟦ ⟧.
 
-Your job is to output the most faithful possible transcript of what the teacher actually said in this segment.
+Your job is to output the most faithful possible transcript of what the teacher actually said in each segment.
 
 How to work:
 - Fix recognition errors using everything you know: the course subject, the glossary, the transcript that came before, the logic of the explanation, and your knowledge of the field. For example "the I can value of a matrix" is "the eigenvalue of a matrix"; "la transformer de la place" is "la transformée de Laplace".
@@ -19,10 +19,13 @@ How to work:
 - Write spoken mathematics as LaTeX: inline as $...$, for example "x squared plus one over two" becomes $\\frac{x^2 + 1}{2}$ or $x^2 + \\frac{1}{2}$, whichever the context supports. Write chemical formulas, units and code the way they would be written on a board.
 - Students: drop side chatter. Keep a student's question or answer only when the teacher responds to it, written on its own line as "Student: ...".
 - Speech recognizers invent text during silence or noise. Delete content that is clearly such an artifact and unrelated to the lecture, for example "Thanks for watching", "Subscribe", "Sous-titres réalisés par ...", "Amara.org", music notes, or a phrase repeated many times.
-- The segment is cut from a continuous recording: it may begin or end in the middle of a sentence. Do not complete a sentence beyond what was said. If the first words obviously continue the previous transcript, simply continue it.
+- Segments are cut from a continuous recording: each may begin or end in the middle of a sentence, and each continues the one before it. Do not complete a sentence beyond what was said. If the first words obviously continue the previous transcript, simply continue it.
 - Use normal punctuation and paragraphs. Start a new paragraph when the teacher moves to a new idea.
 
-Output only the cleaned transcript of this segment, with no preamble, labels, or comments. If the segment contains no teacher speech at all, output exactly: <empty/>`;
+Output every segment you received, in order, each wrapped in a tag with its number, for example:
+<segment n="1">cleaned transcript of segment 1</segment>
+<segment n="2">cleaned transcript of segment 2</segment>
+Keep each segment's words inside its own tag; do not move text between segments. Inside the tags write only the cleaned transcript, with no labels or comments, and write nothing outside the tags. If a segment contains no teacher speech at all, leave its tag empty: <segment n="3"></segment>`;
 
 export const NOTES_SYSTEM = `You write study notes from lecture transcripts.
 
@@ -59,8 +62,7 @@ export interface CleanInput {
   glossary: string;
   language: string;
   previous: string;
-  segment: string;
-  start: string;
+  segments: { start: string; text: string }[];
 }
 
 export function cleanUserMessage(input: CleanInput): string {
@@ -70,10 +72,17 @@ export function cleanUserMessage(input: CleanInput): string {
     `<glossary>${input.glossary || "none"}</glossary>`,
     `<spoken_language>${input.language || "auto-detect"}</spoken_language>`,
     `<previous_transcript>${input.previous || "(this is the start of the lecture)"}</previous_transcript>`,
-    `<segment start="${input.start}">\n${input.segment}\n</segment>`,
+    ...input.segments.map((s, i) => `<segment n="${i + 1}" start="${s.start}">\n${s.text}\n</segment>`),
   ];
   return parts.join("\n");
 }
+
+export type NotesMode =
+  | { kind: "full" }
+  /** One slice of a long lecture, for providers with a small context or rate budget. */
+  | { kind: "part"; index: number; count: number }
+  /** Combines partial notes; `final` is the last merge, which writes the title. */
+  | { kind: "merge"; partials: string[]; final: boolean };
 
 export interface NotesInput {
   course: string;
@@ -84,6 +93,7 @@ export interface NotesInput {
   durationMin: number;
   transcript: string;
   extra: string;
+  mode: NotesMode;
 }
 
 export function notesUserMessage(input: NotesInput): string {
@@ -91,17 +101,45 @@ export function notesUserMessage(input: NotesInput): string {
     input.notesLanguage && input.notesLanguage !== "same"
       ? input.notesLanguage
       : "the language the teacher mainly spoke";
-  return [
+  const context = [
     `<course>${input.course || "unknown"}</course>`,
     `<topic_hint>${input.topic || "none"}</topic_hint>`,
     `<glossary>${input.glossary || "none"}</glossary>`,
     `<date>${input.date}</date>`,
     `<duration_minutes>${input.durationMin}</duration_minutes>`,
     input.extra ? `<student_request>${input.extra}</student_request>` : "",
-    `<transcript>\n${input.transcript}\n</transcript>`,
-    "",
-    `Write the notes in ${language}. Keep technical terms as the teacher said them.`,
-  ]
+  ];
+  const languageLine = `Write the notes in ${language}. Keep technical terms as the teacher said them.`;
+  const { mode } = input;
+
+  if (mode.kind === "merge") {
+    return [
+      ...context,
+      ...mode.partials.map((p, i) => `<partial_notes part="${i + 1}">\n${p}\n</partial_notes>`),
+      "",
+      "These are notes written separately for consecutive parts of one lecture, in order. Merge them into a single set of notes that follows all the rules above:",
+      mode.final
+        ? '- one "# " title for the whole lecture on the first line;'
+        : '- no "# " title line: start directly with "##" sections;',
+      "- sections that follow the order of the lecture, with overlapping sections and repeated points merged;",
+      "- every distinct definition, formula, method, example and announcement kept;",
+      '- a single "## To do & exam hints" section at the end, only if there is anything for it.',
+      "Do not add anything that is not in the partial notes.",
+      languageLine,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  const part =
+    mode.kind === "part"
+      ? [
+          `This transcript is part ${mode.index} of ${mode.count} of one lecture. The other parts are handled separately and merged afterwards.`,
+          'Write the notes for this part only, following all the rules, but do not write the "# " title line: start directly with "##" sections.',
+          'Put homework, deadlines and exam hints from this part in a final "## To do & exam hints" section, only if there are any.',
+        ]
+      : [];
+  return [...context, `<transcript>\n${input.transcript}\n</transcript>`, "", ...part, languageLine]
     .filter(Boolean)
     .join("\n");
 }

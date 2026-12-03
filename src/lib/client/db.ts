@@ -92,3 +92,7 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
 export async function kvSet(key: string, value: unknown) {
   await (await db()).put("kv", value, key);
 }
+
+export async function kvDelete(key: string) {
+  await (await db()).delete("kv", key);
+}

@@ -16,8 +16,14 @@ export interface SegmenterOptions {
   onSegment: (segment: Segment) => void;
 }
 
+/** Segment bounds around a target length: 30 s gives segments of 20–40 s. */
+export function segmentLengths(targetSec: number): { minSec: number; targetSec: number; maxSec: number } {
+  const target = Math.min(90, Math.max(15, targetSec || 30));
+  return { minSec: (target * 2) / 3, targetSec: target, maxSec: (target * 4) / 3 };
+}
+
 /**
- * Cuts a continuous 16 kHz stream into segments of roughly 20–40 s,
+ * Cuts a continuous 16 kHz stream into segments (20–40 s by default),
  * always at a pause in speech when one exists, so words are never split.
  */
 export class Segmenter {

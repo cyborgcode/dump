@@ -52,31 +52,54 @@ API keys stay on the server. Recordings, transcripts and notes stay in the brows
 ## Requirements
 
 - Node.js 20 or newer
-- An **Anthropic API key**, which runs the notes engine (reconstruction and note writing)
-- A **speech-to-text** key for any OpenAI-compatible `/audio/transcriptions` API:
-  - OpenAI with `gpt-4o-transcribe` (default; most accurate, with word confidence)
-  - or Groq with `whisper-large-v3` (cheaper and very fast)
+- Two free API keys, no credit card needed:
+  - **Groq** for speech-to-text (Whisper): [console.groq.com/keys](https://console.groq.com/keys)
+  - **Gemini** for transcript repair and notes: [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 - Optional: a Google Cloud OAuth client, for Drive sync
 
-## Setup
+## Free setup
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in the values
+cp .env.example .env.local   # put GROQ_API_KEY and GEMINI_API_KEY in it
 npm run dev                  # http://localhost:3000
 ```
 
-| Variable | Required | Description |
+The defaults are tuned for the free plans:
+
+| Step | Service | How Dump stays inside the free limits |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | yes | Notes engine |
-| `TRANSCRIBE_API_KEY` | yes | Speech-to-text provider key |
-| `TRANSCRIBE_BASE_URL` | no | Defaults to `https://api.openai.com/v1` |
-| `TRANSCRIBE_MODEL` | no | Defaults to `gpt-4o-transcribe` |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | for Drive | OAuth client of type *Web application* |
-| `SESSION_SECRET` | for Drive | Random string, 16+ characters (`openssl rand -base64 32`) |
-| `APP_PASSCODE` | recommended | Protects your API keys on a public URL; the app asks for it once |
-| `DUMP_MODEL`, `DUMP_CLEAN_EFFORT`, `DUMP_NOTES_EFFORT` | no | Notes-engine overrides |
-| `PUBLIC_URL` | no | Public origin, if auto-detection behind a proxy is wrong |
+| Speech-to-text | Groq `whisper-large-v3` | Sends about 75 s of audio per request (50–100 s, cut at pauses), so a 90-minute class takes about 70 requests. Groq's free plan covers several hours of audio a day. |
+| Transcript repair | Gemini `gemini-flash-lite-latest` | Flash-Lite has the most free requests per day of the Gemini models. Dump repairs about 2.5 minutes of speech per request, roughly 35 requests per class. |
+| Notes | Gemini `gemini-flash-lite-latest` | One request per lecture; the whole transcript fits in Gemini's context. |
+
+When a free limit is reached, Dump does not lose anything. The recording continues, segments wait on the phone, and processing resumes by itself when the provider allows it again; the banner says when the next try is. **Try Now** retries immediately.
+
+Good to know about the free plans:
+
+- **Limits change often.** Your project's current numbers are on the Groq console's *Limits* page and on Google AI Studio's rate-limit page.
+- **Privacy.** Google may use what you send to Gemini's free tier to improve its products. Use a paid key, or a local model (below), for recordings you want to keep private.
+- **With only a Groq key**, Groq also does the repair and the notes (`openai/gpt-oss-120b`). Its free plan has a small per-minute token budget, so Dump splits long lectures into parts, writes notes per part, and merges them. That is slower, but it works.
+- **Better notes on a free key:** set `GEMINI_NOTES_MODEL` to a stronger Flash model for the notes only. It has fewer free requests per day, but notes need just one request per lecture.
+
+### All settings
+
+| Variable | Description |
+|---|---|
+| `GROQ_API_KEY` | Free speech-to-text (and fallback for the text steps) |
+| `GEMINI_API_KEY` | Free transcript repair and notes |
+| `GEMINI_MODEL`, `GEMINI_NOTES_MODEL`, `GROQ_STT_MODEL`, `GROQ_MODEL` | Model overrides |
+| `ANTHROPIC_API_KEY` | Paid alternative for repair and notes; used first when set (`DUMP_MODEL`, `DUMP_CLEAN_EFFORT`, `DUMP_NOTES_EFFORT`) |
+| `TRANSCRIBE_API_KEY`, `TRANSCRIBE_BASE_URL`, `TRANSCRIBE_MODEL` | Any OpenAI-compatible speech-to-text API, e.g. OpenAI `gpt-4o-transcribe` |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Any OpenAI-compatible chat API, e.g. OpenRouter or a local Ollama (`http://localhost:11434/v1`) |
+| `CLEAN_PROVIDER`, `NOTES_PROVIDER` | Force a provider per step: `anthropic`, `gemini`, `groq` or `custom` |
+| `SEGMENT_SECONDS`, `CLEAN_BATCH_SECONDS`, `NOTES_MAX_INPUT_TOKENS` | Request pacing (see `.env.example`) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Drive: OAuth client of type *Web application* |
+| `SESSION_SECRET` | Drive: random string, 16+ characters (`openssl rand -base64 32`) |
+| `APP_PASSCODE` | Recommended on a public URL, so nobody else uses your quota; the app asks for it once |
+| `PUBLIC_URL` | Public origin, if auto-detection behind a proxy is wrong |
+
+Preferences → Server shows which service does each step.
 
 ### Google Drive
 
@@ -136,6 +159,6 @@ src/app/                 layout, page, global GNOME stylesheet
 src/app/api/             transcribe, clean, notes, status, google/{login,callback,token,logout}
 src/components/          app screens; adw/ holds the libadwaita-style widgets and icons
 src/lib/client/          store, IndexedDB, audio capture and segmenter, processing queue, Drive sync
-src/lib/server/          config, prompts, notes engine, speech-to-text, Google OAuth, crypto
+src/lib/server/          config, prompts, model providers (Gemini, Groq, Anthropic, OpenAI-compatible), speech-to-text, Google OAuth, crypto
 public/                  manifest, service worker, audio worklet, icons
 ```

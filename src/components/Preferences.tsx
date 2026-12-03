@@ -184,12 +184,17 @@ export function Preferences({ onClose }: { onClose: () => void }) {
         <Group title="Server">
           <ActionRow
             title="Speech Recognition"
-            subtitle={server.features.stt ? "Ready" : "Not configured (TRANSCRIBE_API_KEY)"}
+            subtitle={server.features.stt ? server.providers.stt || "Ready" : "Not configured (GROQ_API_KEY)"}
             suffix={<Icon name={server.features.stt ? "check" : "warning"} className={server.features.stt ? "success-text" : "warning-text"} />}
           />
           <ActionRow
-            title="Notes Engine"
-            subtitle={server.features.llm ? "Ready" : "Not configured (ANTHROPIC_API_KEY)"}
+            title="Transcript Repair"
+            subtitle={server.features.llm ? server.providers.clean || "Ready" : "Not configured (GEMINI_API_KEY)"}
+            suffix={<Icon name={server.features.llm ? "check" : "warning"} className={server.features.llm ? "success-text" : "warning-text"} />}
+          />
+          <ActionRow
+            title="Notes"
+            subtitle={server.features.llm ? server.providers.notes || "Ready" : "Not configured (GEMINI_API_KEY)"}
             suffix={<Icon name={server.features.llm ? "check" : "warning"} className={server.features.llm ? "success-text" : "warning-text"} />}
           />
           {server.passcodeRequired && (

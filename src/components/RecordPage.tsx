@@ -86,7 +86,9 @@ function SetupView({
         title={<WindowTitle title="New Recording" />}
       />
       {!server.reachable ? null : !server.features.stt || !server.features.llm ? (
-        <Banner tone="warning">The server is missing its API keys. You can record now; processing starts once it is set up.</Banner>
+        <Banner tone="warning">
+          The server is missing its API keys (free ones work: see the README). You can record now; processing starts once it is set up.
+        </Banner>
       ) : null}
       <div className="scroll">
         <div className="clamp">
@@ -171,12 +173,15 @@ function LiveView({ noteId }: { noteId: Id }) {
   const note = useApp((s) => s.notes[noteId]);
   const chunks = useApp((s) => s.chunks[noteId]) ?? [];
   const online = useApp((s) => s.online);
+  const pace = useApp((s) => s.server.pace);
+  const notice = useApp((s) => s.notices[noteId]);
   const select = useApp((s) => s.select);
   const toast = useApp((s) => s.toast);
   const [stopping, setStopping] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
 
   const waiting = chunks.filter((c) => c.status === "pending" || c.status === "transcribed").length;
+  const untranscribed = chunks.filter((c) => c.status === "pending").length;
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -236,9 +241,11 @@ function LiveView({ noteId }: { noteId: Id }) {
           <p className="caption dim" style={{ margin: 0, textAlign: "center" }}>
             {!online
               ? `Offline — ${waiting} segment${waiting === 1 ? "" : "s"} saved, processing resumes when you are back online`
-              : waiting > 1
-                ? `Transcribing… ${waiting} segments in the queue`
-                : "Transcript appears every 20–40 seconds"}
+              : notice
+                ? `${notice} Recording continues; nothing is lost.`
+                : untranscribed > 1
+                  ? `Transcribing… ${untranscribed} segments in the queue`
+                  : `Transcript appears every ${Math.round((pace.segmentSec * 2) / 3)}–${Math.round((pace.segmentSec * 4) / 3)} seconds`}
           </p>
         </div>
         <div className="clamp" style={{ paddingTop: 6 }}>

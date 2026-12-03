@@ -1,9 +1,11 @@
-import { useApp } from "./store";
+import { useApp, type ServerStatus } from "./store";
 
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** Seconds the server asked us to wait (rate limits). */
+    public retryAfter?: number,
   ) {
     super(message);
   }
@@ -27,7 +29,8 @@ async function failure(res: Response): Promise<ApiError> {
     /* ignore */
   }
   if (res.status === 401) useApp.getState().setServer({ passcodeOk: false });
-  return new ApiError(message, res.status);
+  const wait = Number(res.headers.get("retry-after"));
+  return new ApiError(message, res.status, Number.isFinite(wait) && wait > 0 ? wait : undefined);
 }
 
 async function request(input: string, init: RequestInit): Promise<Response> {
@@ -43,12 +46,16 @@ export async function fetchStatus(): Promise<void> {
   const set = useApp.getState().setServer;
   try {
     const res = await fetch("/api/status", { headers: headers(), cache: "no-store" });
-    const body = (await res.json()) as {
-      passcodeRequired: boolean;
-      passcodeOk: boolean;
-      features: { llm: boolean; stt: boolean; drive: boolean };
-    };
-    set({ loaded: true, reachable: true, ...body });
+    const body = (await res.json()) as Partial<ServerStatus>;
+    set({
+      loaded: true,
+      reachable: true,
+      passcodeRequired: Boolean(body.passcodeRequired),
+      passcodeOk: body.passcodeOk !== false,
+      ...(body.features ? { features: body.features } : {}),
+      ...(body.providers ? { providers: body.providers } : {}),
+      ...(body.pace ? { pace: body.pace } : {}),
+    });
   } catch {
     set({ loaded: true, reachable: false });
   }
@@ -67,18 +74,18 @@ export async function transcribeSegment(
   return (await res.json()) as { text: string; marked: string; uncertainty: number };
 }
 
-export async function cleanSegment(
+/** Rebuilds consecutive segments in one request; returns one text per segment ("" = no speech). */
+export async function cleanSegments(
   body: {
-    segment: string;
+    segments: { start: string; text: string }[];
     previous: string;
     course: string;
     topic: string;
     glossary: string;
     language: string;
-    start: string;
   },
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<string[]> {
   const res = await request("/api/clean", {
     method: "POST",
     headers: headers({ "Content-Type": "application/json" }),
@@ -86,21 +93,31 @@ export async function cleanSegment(
     signal,
   });
   if (!res.ok) throw await failure(res);
-  return ((await res.json()) as { text: string }).text;
+  const texts = ((await res.json()) as { texts?: unknown }).texts;
+  if (!Array.isArray(texts) || texts.length !== body.segments.length) throw new ApiError("Unexpected answer from the server.", 502);
+  return texts.map((t) => (typeof t === "string" ? t : ""));
 }
 
 /** Streams generated notes; calls onText with the full text so far. */
+export interface NotesRequest {
+  transcript: string;
+  course: string;
+  topic: string;
+  glossary: string;
+  notesLanguage: string;
+  date: string;
+  durationMin: number;
+  extra?: string;
+  /** "full" (default), one "part" of a long lecture, or a "merge" of partial notes. */
+  mode?: "full" | "part" | "merge";
+  index?: number;
+  count?: number;
+  partials?: string[];
+  final?: boolean;
+}
+
 export async function writeNotes(
-  body: {
-    transcript: string;
-    course: string;
-    topic: string;
-    glossary: string;
-    notesLanguage: string;
-    date: string;
-    durationMin: number;
-    extra?: string;
-  },
+  body: NotesRequest,
   onText: (full: string) => void,
   signal?: AbortSignal,
 ): Promise<string> {
@@ -127,8 +144,8 @@ export async function writeNotes(
         const line = buffer.slice(0, nl).trim();
         buffer = buffer.slice(nl + 1);
         if (!line) continue;
-        const msg = JSON.parse(line) as { t?: string; done?: boolean; error?: string };
-        if (msg.error) throw new ApiError(msg.error, 502);
+        const msg = JSON.parse(line) as { t?: string; done?: boolean; error?: string; status?: number };
+        if (msg.error) throw new ApiError(msg.error, msg.status === 429 ? 429 : 502);
         if (msg.t) {
           text += msg.t;
           onText(text);

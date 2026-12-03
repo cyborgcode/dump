@@ -79,6 +79,7 @@ export async function startRecording(setup: LectureSetup): Promise<Id> {
     noiseSuppression: settings.noiseSuppression,
     voiceBoost: settings.voiceBoost,
     keepAudio: archiveOn,
+    segmentSec: app.server.pace.segmentSec,
     onSegment: (s) => void save(s),
     onTick: ({ level, elapsed }) => useApp.getState().setLive({ level, elapsed }),
     onArchivePart: (blob, seq, mime) => {
@@ -173,7 +174,7 @@ export async function importRecording(
   const index = { value: 0 };
   const save = segmentSaver(note.id, index);
   try {
-    const seconds = await importAudioFile(file, save, onProgress);
+    const seconds = await importAudioFile(file, save, onProgress, app.server.pace.segmentSec);
     if (useApp.getState().settings.keepAudio) {
       await putAudioPart({ noteId: note.id, seq: 0, blob: file });
     }

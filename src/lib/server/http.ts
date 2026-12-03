@@ -10,8 +10,10 @@ export function json(data: unknown, init?: number | ResponseInit): Response {
   });
 }
 
-export function errorResponse(message: string, status = 500): Response {
-  return json({ error: message }, status);
+export function errorResponse(message: string, status = 500, retryAfter?: number): Response {
+  const headers: Record<string, string> = {};
+  if (retryAfter !== undefined) headers["Retry-After"] = String(Math.max(1, Math.ceil(retryAfter)));
+  return json({ error: message }, { status, headers });
 }
 
 /** Returns an error response when the passcode is required and missing/wrong. */
