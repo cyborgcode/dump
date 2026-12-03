@@ -63,7 +63,7 @@ export function HeaderBar({
   return (
     <header className={`headerbar${className ? ` ${className}` : ""}`}>
       <div className="start">{start}</div>
-      <div style={{ minWidth: 0, display: "flex", justifyContent: "center" }}>{title}</div>
+      <div className="center">{title}</div>
       <div className="end">{end}</div>
     </header>
   );
@@ -71,7 +71,7 @@ export function HeaderBar({
 
 export function WindowTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
-    <div className="window-title">
+    <div className="window-title" title={title}>
       <span className="title">{title}</span>
       {subtitle && <span className="subtitle">{subtitle}</span>}
     </div>

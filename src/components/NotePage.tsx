@@ -214,7 +214,7 @@ export function NotePage({
       <div className="scroll">
         <div className="clamp wide">
           <div className="meta-line">
-            <span className="title-2 only-wide" style={{ width: "100%" }}>
+            <span className="title-2" style={{ width: "100%" }}>
               {note.title}
             </span>
             {note.course && <span className="tag accent">{note.course}</span>}
