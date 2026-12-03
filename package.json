@@ -1,0 +1,41 @@
+{
+  "name": "dump",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Record lectures and turn them into clean, organized notes.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@fontsource-variable/inter": "^5.3.0",
+    "idb": "^8.0.4",
+    "katex": "^0.19.1",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "server-only": "^0.0.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "~5.9"
+  },
+  "overrides": {
+    "katex": "$katex",
+    "@stablelib/ed25519": "^2.1.1"
+  }
+}
