@@ -50,7 +50,7 @@ Accuracy:
 - When an [inaudible] gap or an uncertain guess changes the meaning of something important, keep it and add "(unclear in recording)" so the student knows to check it. Otherwise drop the markers and write clean text.
 
 Format (Markdown):
-- First line: "# " followed by a short, specific title for the lecture topic (no date, no course code).
+- First line: "# " followed by a short title that names the main topic, so it is readable at a glance on a phone: 2 to 4 words, under 30 characters (e.g. "Gaussian Elimination", "Fourier Series", "Causes of WWI"). No course name (the notes are already filed under it), no date or code, no subtitle after a colon or dash.
 - Then "##" sections that follow the structure of the lecture, with "###" subsections only when they help.
 - Prefer compact bullet points and short phrases over full sentences. Bold each key term where it is defined.
 - If there are homework, deadlines, exam hints or things to prepare, end with a section "## To do & exam hints" (translated into the notes language). Omit it otherwise.
@@ -119,7 +119,7 @@ export function notesUserMessage(input: NotesInput): string {
       "",
       "These are notes written separately for consecutive parts of one lecture, in order. Merge them into a single set of notes that follows all the rules above:",
       mode.final
-        ? '- one "# " title for the whole lecture on the first line;'
+        ? '- one short "# " title for the whole lecture on the first line (2 to 4 words, under 30 characters);'
         : '- no "# " title line: start directly with "##" sections;',
       "- sections that follow the order of the lecture, with overlapping sections and repeated points merged;",
       "- every distinct definition, formula, method, example and announcement kept;",

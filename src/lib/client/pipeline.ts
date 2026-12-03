@@ -3,7 +3,7 @@
 import { ApiError, cleanSegments, transcribeSegment, writeNotes, type NotesRequest } from "./api";
 import { getChunk, kvDelete, kvGet, kvSet } from "./db";
 import { scheduleDriveSync } from "./drive";
-import { assembleTranscript, clock, extractTitle, languageName } from "./format";
+import { assembleTranscript, clock, extractTitle, languageName, replaceLeadingTitle, shortTitle } from "./format";
 import { useApp } from "./store";
 import type { Chunk, ChunkMeta, Note } from "./types";
 
@@ -430,7 +430,10 @@ export async function generateNotes(noteId: string, extra?: string): Promise<voi
     }
     if (!exists(noteId)) return;
     const current = useApp.getState().notes[noteId];
-    const title = extractTitle(text);
+    const full = extractTitle(text);
+    const folder = current.folderId ? useApp.getState().folders[current.folderId] : undefined;
+    const title = full ? shortTitle(full, [current.course, folder?.name ?? ""]) : null;
+    if (full && title && title !== full) text = replaceLeadingTitle(text, title);
     await useApp.getState().updateNote(noteId, {
       markdown: text.trim(),
       status: "ready",

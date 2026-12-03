@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import * as store from "./db";
-import { defaultTitle, uid } from "./format";
+import { defaultTitle, extractTitle, replaceLeadingTitle, shortTitle, TITLE_MAX, uid } from "./format";
 import type { Chunk, ChunkMeta, CourseProfile, Folder, Id, Note, Selection, Settings } from "./types";
 
 const SETTINGS_KEY = "dump.settings";
@@ -168,6 +168,17 @@ export const useApp = create<AppState>((set, get) => ({
         return {};
       }
     })();
+    // Generated titles are kept short; this also shortens ones written before that rule.
+    const folderName = new Map(folders.map((f) => [f.id, f.name]));
+    for (const n of notes) {
+      if (n.titleLocked || n.title.length <= TITLE_MAX || !extractTitle(n.markdown)) continue;
+      const title = shortTitle(n.title, [n.course, (n.folderId && folderName.get(n.folderId)) || ""]);
+      if (title === n.title) continue;
+      n.title = title;
+      n.markdown = replaceLeadingTitle(n.markdown, title);
+      n.updatedAt = Date.now();
+      await store.putNote(n);
+    }
     // A note left "recording" means the app was closed mid-lecture: keep what was captured.
     for (const n of notes) {
       if (n.status === "recording") {

@@ -76,6 +76,43 @@ export function extractTitle(markdown: string): string | null {
   return m[1].replace(/[*_`]/g, "").trim().slice(0, 140) || null;
 }
 
+/** Longest title kept as is; about what a phone header shows without cutting. */
+export const TITLE_MAX = 36;
+
+const SEPARATOR = /\s*(?::|\s[-–—|]\s)\s*/;
+// Words a shortened title should not end on (English and French).
+const DANGLING = new Set(["and", "or", "of", "the", "a", "an", "in", "on", "for", "to", "with", "vs", "&", "et", "ou", "de", "du", "des", "la", "le", "les", "en", "pour", "avec", "sur"]);
+
+/**
+ * Keeps a generated title short enough to read at a glance: drops a leading
+ * course name ("Linear Algebra: Elimination" → "Elimination"), otherwise keeps
+ * the main part before a subtitle, and as a last resort cuts at a word boundary.
+ */
+export function shortTitle(title: string, context: string[] = []): string {
+  let t = title.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+  const known = context.map((c) => c.trim().toLowerCase()).filter(Boolean);
+  const parts = t.split(SEPARATOR).filter(Boolean);
+  if (parts.length > 1 && known.includes(parts[0].toLowerCase())) t = parts.slice(1).join(": ");
+  if (t.length <= TITLE_MAX) return t;
+  const main = t.split(SEPARATOR)[0];
+  if (main && main !== t && main.length >= 4) t = main;
+  t = t.replace(/\s*\([^)]*\)\s*$/, "");
+  if (t.length <= TITLE_MAX) return t;
+  const words = t.split(" ");
+  const kept: string[] = [];
+  for (const w of words) {
+    if ([...kept, w].join(" ").length > TITLE_MAX) break;
+    kept.push(w);
+  }
+  while (kept.length > 1 && DANGLING.has(kept[kept.length - 1].toLowerCase().replace(/[,;.]$/, ""))) kept.pop();
+  return (kept.join(" ") || t.slice(0, TITLE_MAX)).replace(/[,;:.\s-]+$/, "");
+}
+
+/** Replaces the leading "# Title" line of generated Markdown. */
+export function replaceLeadingTitle(markdown: string, title: string): string {
+  return markdown.replace(/^(\s*)#\s+[^\n]*/, `$1# ${title}`);
+}
+
 /** Removes the leading H1 so the page header is not repeated in the body. */
 export function stripLeadingTitle(markdown: string): string {
   return markdown.replace(/^\s*#\s+[^\n]*\n+/, "");
